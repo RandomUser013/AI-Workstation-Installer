@@ -1,0 +1,42 @@
+###############################################################################
+# AI Workstation Installer
+#
+# Track:  scripts, configs, templates, docs
+# Ignore: secrets, caches, generated artifacts
+###############################################################################
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Node
+node_modules/
+
+# macOS
+.DS_Store
+.AppleDouble
+._*
+
+# Editors
+.vscode/settings.json
+.vscode/launch.json
+.idea/
+
+# Temporary
+*.tmp
+*.bak
+*.swp
+
+# SQLite
+*.db
+*.db-shm
+*.db-wal
