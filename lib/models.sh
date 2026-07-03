@@ -35,9 +35,12 @@ _model_slots() {
 install_models() {
     section_header "Download Models"
 
-    if ! command_exists huggingface-cli; then
-        fail "huggingface-cli not found — run step 3 (Homebrew) first"
-        return 1
+#    if ! command_exists huggingface-cli; then
+#        fail "huggingface-cli not found — run step 3 (Homebrew) first"
+#        return 1
+#    fi
+    if ! command_exists hf; then
+        fail "hf not found — install the Hugging Face Hub CLI first"
     fi
 
     info "Models are downloaded to ${AI_MODELS}/"
@@ -145,22 +148,13 @@ _run_download() {
     local repo="$1" filename="$2" dest="$3" slot_name="$4" fmt="$5"
 
     if [[ -n "$filename" ]]; then
-        # Single-file GGUF download
         run_step_visible "Downloading ${filename}" \
-            huggingface-cli download "$repo" "$filename" \
-                --local-dir "$dest" \
-                --local-dir-use-symlinks False
-        # Write a ready-to-run llama-server launch script for GGUF slots
-        if [[ "$fmt" == "gguf" ]]; then
-            _write_llama_server_script "${slot_name}" "${dest}/${filename}"
-        fi
+            hf download "$repo" "$filename" \
+                --local-dir "$dest"
     else
-        # Full MLX repo download
         run_step_visible "Downloading ${repo}" \
-            huggingface-cli download "$repo" \
-                --local-dir "$dest" \
-                --local-dir-use-symlinks False
-        # MLX models are served by Unsloth Studio / mlx_lm, not llama-server
+            hf download "$repo" \
+                --local-dir "$dest"
     fi
 }
 

@@ -175,10 +175,23 @@ confirm() {
 ###############################################################################
 # confirm_no <prompt> — returns 0 for yes, 1 for no. Default NO.
 ###############################################################################
+#confirm_no() {
+#    local prompt="${1:-Continue?}"
+#    printf "  %s ${C_DIM}[y/N]${C_RESET} " "${prompt}"
+#    read -r reply
+#    case "${reply:-N}" in
+#        [Yy]*) return 0 ;;
+#        *)     return 1 ;;
+#    esac
+#}
+
 confirm_no() {
     local prompt="${1:-Continue?}"
-    printf "  %s ${C_DIM}[y/N]${C_RESET} " "${prompt}"
-    read -r reply
+    local reply
+
+    printf "  %s ${C_DIM}[y/N]${C_RESET} " "$prompt" >/dev/tty
+    read -r reply </dev/tty
+
     case "${reply:-N}" in
         [Yy]*) return 0 ;;
         *)     return 1 ;;
