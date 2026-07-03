@@ -14,8 +14,22 @@ readonly _LAUNCHD_AGENTS_DIR="${HOME}/Library/LaunchAgents"
 # Service definitions: NAME | LABEL | PROGRAM | ARGS | WORKING_DIR | LOG_SUFFIX
 _service_definitions() {
     echo "litellm|ai.workstation.litellm|$(command -v litellm 2>/dev/null || echo litellm)|--config ${AI_CONFIGS}/litellm/config.yaml --port 4000|${AI_HOME}|litellm"
-    echo "llama-server|ai.workstation.llama-server|$(command -v llama-server 2>/dev/null || echo llama-server)|--host 127.0.0.1 --port 8080|${AI_HOME}|llama-server"
+    # ponytail: llama-server needs a --model path; use generated launch script if it exists
+    local _llama_script
+    _llama_script="$(ls "${AI_SCRIPTS}"/llama-server-*.sh 2>/dev/null | head -1)"
+    if [[ -n "${_llama_script}" ]]; then
+        echo "llama-server|ai.workstation.llama-server|/usr/bin/env|bash ${_llama_script}|${AI_HOME}|llama-server"
+    else
+        echo "llama-server|ai.workstation.llama-server|$(command -v llama-server 2>/dev/null || echo llama-server)|--host 127.0.0.1 --port 8080|${AI_HOME}|llama-server"
+    fi
     echo "unsloth|ai.workstation.unsloth|$(command -v unsloth 2>/dev/null || echo unsloth)|studio -H 0.0.0.0 -p 8888|${AI_HOME}|unsloth"
+    echo "jarvis|ai.workstation.jarvis|$(command -v jarvis 2>/dev/null || echo jarvis)||${HOME}|jarvis"
+    # mcp-memory: uses absolute node path stored by install_mcp_memory() (finding I + P)
+    local _node_bin
+    _node_bin="$(cat "${AI_CONFIGS}/mcp/node-path" 2>/dev/null || command -v node 2>/dev/null || echo node)"
+    local _mem_pkg
+    _mem_pkg="$(npm root -g 2>/dev/null)/@modelcontextprotocol/server-memory/dist/index.js"
+    echo "mcp-memory|ai.workstation.mcp-memory|${_node_bin}|${_mem_pkg}|${AI_HOME}|mcp-memory"
 }
 
 ###############################################################################
@@ -27,6 +41,10 @@ configure_launchagents() {
 
     info "LaunchAgents allow services to start automatically after login."
     warn "Recommendation: run services manually for a week before enabling auto-start."
+    printf "\n"
+
+    info "Recommended startup order:"
+    info "  1. litellm   2. llama-server   3. unsloth   4. jarvis   5. mcp-memory"
     printf "\n"
 
     ensure_dir "${_LAUNCHD_CONFIG_DIR}"
@@ -61,12 +79,21 @@ _generate_plist() {
 
     [[ -f "$plist" ]] && { ok "Plist already exists: ${label}"; return 0; }
 
-    # Build ProgramArguments array from space-separated args string
+    # ponytail: args split on spaces — breaks if paths contain spaces; upgrade to pipe-delimited if needed
     local prog_args_xml=""
     read -r -a arg_array <<< "$args"
     for arg in "${arg_array[@]}"; do
         prog_args_xml+="        <string>${arg}</string>"$'\n'
     done
+
+    # Build PATH dynamically — include AI_HOME/bin, pyenv shims, and node directory
+    local _plist_path="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+    _plist_path="${AI_BIN}:${_plist_path}"
+    [[ -d "${HOME}/.pyenv/shims" ]] && _plist_path="${HOME}/.pyenv/shims:${_plist_path}"
+    local _node_dir
+    _node_dir="$(dirname "$(command -v node 2>/dev/null)" 2>/dev/null)" && \
+        [[ -n "${_node_dir}" && "${_node_dir}" != "." ]] && \
+        _plist_path="${_node_dir}:${_plist_path}"
 
     cat > "$plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -99,12 +126,13 @@ ${prog_args_xml}    </array>
     <key>RunAtLoad</key>
     <false/>
 
+    <!-- Re-run step 8 after upgrading runtimes to refresh these paths -->
     <key>EnvironmentVariables</key>
     <dict>
         <key>AI_HOME</key>
         <string>${AI_HOME}</string>
         <key>PATH</key>
-        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+        <string>${_plist_path}</string>
     </dict>
 </dict>
 </plist>
@@ -146,7 +174,7 @@ launchd_service_status() {
     local label="$1"
     if launchctl list "$label" >/dev/null 2>&1; then
         local pid
-        pid="$(launchctl list "$label" 2>/dev/null | awk '/PID/{print $1}')"
+        pid="$(launchctl list "$label" 2>/dev/null | awk 'NR==2{print $1}')"
         if [[ -n "$pid" && "$pid" != "-" ]]; then
             ok_inline "running (PID ${pid})"
         else

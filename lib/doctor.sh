@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 ###############################################################################
 # lib/doctor.sh
-# Phase 1 smoke test. Checks every component and prints a pass/fail table.
+# Smoke test for all installed components (Phase 1 + Phase 2 + Phase 3).
+# Checks every component and prints a pass/fail table.
 ###############################################################################
 
 ###############################################################################
@@ -9,9 +10,7 @@
 # Public entry point — menu item 9.
 ###############################################################################
 run_doctor() {
-    section_header "Doctor — Phase 1 Smoke Test"
-
-    local pass=0 fail=0
+    section_header "Doctor — AI Workstation Smoke Test"
 
     _check_section "Prerequisites"
     _check "Xcode CLT"         verify_xcode_clt
@@ -51,7 +50,33 @@ run_doctor() {
     _check "Plist templates"   verify_launchd_configs
     _check_launchd_running
 
-    _doctor_summary $pass $fail
+    _check_section "Clients"
+    _check "Claude Code"                   verify_claude_code
+    _check "Claude Code → LiteLLM"        verify_claude_code_litellm
+    _check "LifeOS"                        verify_lifeos
+    _check "OpenJarvis"                    verify_openjarvis
+    _check "OpenCode"                      verify_opencode
+    _check "Continue config (config.yaml)" verify_continue
+    _check "Aider"                         verify_aider
+    _check "LiteLLM reachable (port 4000)" verify_clients_reach_litellm
+    _check "LiteLLM ≥1 model loaded"       verify_litellm_model_loaded
+    _check "LiteLLM routing configured"    verify_litellm_routing
+
+    _check_section "MCP Servers"
+    _check "filesystem npm package"        verify_mcp_filesystem
+    _check "memory npm package"            verify_mcp_memory
+    _check "fetch npm package"             verify_mcp_fetch
+    _check "git uv tool"                   verify_mcp_git
+    _check "Claude Code mcpServers config" verify_mcp_claude_config
+    _check "OpenJarvis MCP wired"          verify_mcp_openjarvis
+
+    _check_section "Symlinks"
+    _check "Symlink cleanup"               verify_symlinks
+
+    _check_section "Benchmarks"
+    _check "benchmark script installed"    verify_benchmark_script
+
+    _doctor_summary
 }
 
 ###############################################################################
@@ -71,10 +96,10 @@ _check() {
     printf "    %-36s" "${label}"
     if "$@" 2>/dev/null; then
         printf "${C_GREEN}✓${C_RESET}\n"
-        (( _DOCTOR_PASS++ ))
+        (( _DOCTOR_PASS += 1 ))
     else
         printf "${C_RED}✗${C_RESET}\n"
-        (( _DOCTOR_FAIL++ ))
+        (( _DOCTOR_FAIL += 1 ))
     fi
 }
 
@@ -122,7 +147,7 @@ _doctor_summary() {
     printf "\n\n"
 
     if (( _DOCTOR_FAIL == 0 )); then
-        ok "Phase 1 complete — foundation is healthy"
+        ok "All checks passed — workstation is healthy"
     else
         warn "${_DOCTOR_FAIL} item(s) need attention"
         info "Run the relevant installer steps to resolve failures"

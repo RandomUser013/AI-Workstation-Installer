@@ -16,7 +16,6 @@ ${AI_BIN}
 ${AI_MODELS}
 ${AI_MODELS}/mlx
 ${AI_MODELS}/mlx/gemma-4-12b
-${AI_MODELS}/mlx/qwen3.6-30b
 ${AI_MODELS}/mlx/glm-5.2
 ${AI_MODELS}/gguf
 ${AI_MODELS}/gguf/bartowski
@@ -38,6 +37,8 @@ ${AI_CONFIGS}/claude-code
 ${AI_CONFIGS}/continue
 ${AI_CONFIGS}/aider
 ${AI_CONFIGS}/launchd
+${AI_CONFIGS}/mcp
+${AI_CONFIGS}/opencode
 ${AI_PROMPTS}
 ${AI_PROMPTS}/system
 ${AI_PROMPTS}/benchmark

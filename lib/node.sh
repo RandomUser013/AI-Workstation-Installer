@@ -59,6 +59,9 @@ _ensure_node_lts() {
         return 0
     fi
 
+    local nvm_script
+    nvm_script="$(_nvm_script_path)"
+
     local current_node
     current_node="$(node --version 2>/dev/null || echo '')"
 
@@ -66,12 +69,12 @@ _ensure_node_lts() {
         ok "Node ${current_node} already installed"
     else
         run_step_visible "Installing Node LTS" \
-            bash -c 'source "$(_nvm_script_path)" && nvm install --lts'
+            bash -c "source \"${nvm_script}\" && nvm install --lts"
         ok "Node LTS installed"
     fi
 
     # Set default alias
-    bash -c 'source "$(_nvm_script_path 2>/dev/null)" 2>/dev/null; nvm alias default lts/* 2>/dev/null' || true
+    bash -c "source \"${nvm_script}\" 2>/dev/null; nvm alias default lts/* 2>/dev/null" || true
     ok "nvm default set to lts/*"
 }
 

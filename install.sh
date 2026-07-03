@@ -3,14 +3,15 @@
 # AI Workstation Installer
 #
 # Interactive, idempotent installer for an Apple Silicon AI workstation.
-# Covers Phase 1: runtimes, models, shell config, LaunchAgents.
+# Covers Phases 1–3: runtimes, models, shell config, LaunchAgents,
+# clients, MCP servers, symlinks, and benchmarks.
 #
 # Usage:
 #   ./install.sh              # interactive menu
 #   ./install.sh <command>    # run one step directly
 #
 # Commands:
-#   workspace  shell  homebrew  python  node  runtimes  models  launchd  doctor
+#   workspace  shell  homebrew  python  node  runtimes  models  launchd  doctor  clients  mcp  symlinks  benchmark
 ###############################################################################
 
 set -Eeuo pipefail
@@ -43,6 +44,14 @@ source "${LIB_DIR}/models.sh"
 source "${LIB_DIR}/launchd.sh"
 # shellcheck source=lib/doctor.sh
 source "${LIB_DIR}/doctor.sh"
+# shellcheck source=lib/clients.sh
+source "${LIB_DIR}/clients.sh"
+# shellcheck source=lib/mcp.sh
+source "${LIB_DIR}/mcp.sh"
+# shellcheck source=lib/symlinks.sh
+source "${LIB_DIR}/symlinks.sh"
+# shellcheck source=lib/benchmark.sh
+source "${LIB_DIR}/benchmark.sh"
 
 ###############################################################################
 # Startup
@@ -63,9 +72,13 @@ if [[ $# -gt 0 ]]; then
         models)    install_models ;;
         launchd)   configure_launchagents ;;
         doctor)    run_doctor ;;
+        clients)   install_clients   ;;
+        mcp)       install_mcp        ;;
+        symlinks)  install_symlinks   ;;
+        benchmark) install_benchmark  ;;
         *)
             printf "Unknown command: %s\n" "$1" >&2
-            printf "Usage: %s [workspace|shell|homebrew|python|node|runtimes|models|launchd|doctor]\n" \
+            printf "Usage: %s [workspace|shell|homebrew|python|node|runtimes|models|launchd|doctor|clients|mcp|symlinks|benchmark]\n" \
                 "$(basename "$0")" >&2
             exit 1
             ;;
@@ -94,6 +107,10 @@ while true; do
         7) install_models            ; pause ;;
         8) configure_launchagents    ; pause ;;
         9) run_doctor                ; pause ;;
+        10) install_clients          ; pause ;;
+        11) install_mcp               ; pause ;;
+        12) install_symlinks          ; pause ;;
+        13) install_benchmark         ; pause ;;
         0)
             printf "\n"
             ok "Goodbye!"
@@ -101,7 +118,7 @@ while true; do
             exit 0
             ;;
         *)
-            warn "Invalid selection — enter 0–9"
+            warn "Invalid selection — enter 0–13"
             sleep 1
             ;;
     esac

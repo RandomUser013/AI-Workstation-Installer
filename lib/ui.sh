@@ -102,6 +102,10 @@ draw_menu() {
     printf "  ${C_BOLD}7${C_RESET}  Download Models\n"
     printf "  ${C_BOLD}8${C_RESET}  Configure LaunchAgents\n"
     printf "  ${C_BOLD}9${C_RESET}  Doctor\n"
+    printf "  ${C_BOLD}10${C_RESET} Install / Configure Clients\n"
+    printf "  ${C_BOLD}11${C_RESET} Install / Configure MCP Servers\n"
+    printf "  ${C_BOLD}12${C_RESET} Symlink Cleanup\n"
+    printf "  ${C_BOLD}13${C_RESET} Install Benchmark Script\n"
     printf "  ${C_BOLD}0${C_RESET}  Quit\n"
     printf "\n"
 }

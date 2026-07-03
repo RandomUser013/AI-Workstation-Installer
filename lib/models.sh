@@ -14,12 +14,14 @@
 # LOCAL_SUBDIR:  relative to AI_MODELS, e.g. mlx/gemma-4-12b
 ###############################################################################
 _model_slots() {
-    # Slot 1 — Daily reasoning (MLX)
-    echo "gemma-4-12b|mlx-community/gemma-3-12b-it-4bit||mlx/gemma-4-12b|mlx|Gemma 4 12B (MLX 4-bit) — daily driver"
-    # Slot 2 — Heavy coding (GGUF, Bartowski)
-    echo "qwen3.6-30b-gguf|bartowski/Qwen3-30B-A3B-GGUF|Qwen3-30B-A3B-UD-Q4_K_XL.gguf|gguf/bartowski|gguf|Qwen 3.6 30B UD-Q4_K_XL (GGUF) — coding"
-    # Slot 2 fallback — MLX variant if available
-    # echo "qwen3.6-30b-mlx|mlx-community/Qwen3-30B-A3B-4bit||mlx/qwen3.6-30b|mlx|Qwen 3.6 30B (MLX 4-bit) — coding fallback"
+    # Slot 1 — Daily reasoning (MLX, 8-bit PTQ — most battle-tested on Apple Silicon)
+    echo "gemma-4-12b|mlx-community/gemma-4-12B-it-8bit||mlx/gemma-4-12b|mlx|Gemma 4 12B (MLX 8-bit) — daily driver"
+    # Slot 1b — Apple Silicon optimised alternative (QAT quality + mxfp8 Metal acceleration)
+    # echo "gemma-4-12b-qat|mlx-community/gemma-4-12B-it-qat-mxfp8||mlx/gemma-4-12b-qat|mlx|Gemma 4 12B QAT mxfp8 (Apple Silicon optimised) — uncomment to use instead of slot 1"
+    # Slot 2 — Heavy coding (GGUF, Unsloth MTP — dense 27B + multi-token prediction)
+    echo "qwen3.6-27b|unsloth/Qwen3.6-27B-MTP-GGUF|Qwen3.6-27B-UD-Q4_K_XL.gguf|gguf/unsloth|gguf|Qwen 3.6 27B MTP UD-Q4_K_XL (GGUF) — coding"
+    # Slot 2b — MoE alternative (30B total / 3B active, very fast; lower memory pressure than dense 27B)
+    # echo "qwen3-30b-moe|unsloth/Qwen3-30B-A3B-GGUF|Qwen3-30B-A3B-UD-Q4_K_XL.gguf|gguf/unsloth|gguf|Qwen 3 30B MoE UD-Q4_K_XL (GGUF) — MoE alternative"
     # Slot 3 — Deep reasoning / experimental
     echo "glm-5.2|mlx-community/GLM-Z1-32B-0414-4bit||mlx/glm-5.2|mlx|GLM 5.2 (MLX 4-bit) — deep reasoning"
     # Slot 4 — Tiny utility model
@@ -73,7 +75,7 @@ _offer_model_download() {
     fi
 
     # Estimate size
-    _show_size_estimate "$fmt" "$filename"
+    _show_size_estimate "$fmt" "$filename" "$subdir"
 
     printf "\n"
     if ! confirm_no "Download this model?"; then
@@ -82,7 +84,7 @@ _offer_model_download() {
     fi
 
     ensure_dir "$dest"
-    _run_download "$repo" "$filename" "$dest"
+    _run_download "$repo" "$filename" "$dest" "$name" "$fmt"
 }
 
 ###############################################################################
@@ -109,7 +111,7 @@ _model_present() {
 # Rough guidance; actual sizes vary by quantization.
 ###############################################################################
 _show_size_estimate() {
-    local fmt="$1" filename="$2"
+    local fmt="$1" filename="$2" subdir="${3:-}"
     local estimate="unknown"
 
     case "$filename" in
@@ -117,14 +119,16 @@ _show_size_estimate() {
         *Q4*)                estimate="~15–20 GB" ;;
         *Q8*)                estimate="~30–40 GB" ;;
         *4bit*)              estimate="~6–12 GB"  ;;
-        *8bit*)              estimate="~12–24 GB" ;;
+        *8bit*)              estimate="~13–15 GB" ;;
+        *mxfp8*)             estimate="~13 GB"    ;;
     esac
 
-    # MLX whole-repo fallbacks by known model
+    # MLX whole-repo fallbacks by local_subdir (filename is empty for MLX repos)
     if [[ "$fmt" == "mlx" && "$estimate" == "unknown" ]]; then
-        case "$filename" in
-            *gemma*12b*)  estimate="~8 GB"  ;;
+        case "$subdir" in
+            *gemma*12b*)  estimate="~13 GB" ;;
             *gemma*4b*)   estimate="~3 GB"  ;;
+            *qwen*27b*)   estimate="~13 GB" ;;
             *qwen*30b*)   estimate="~18 GB" ;;
             *glm*32b*)    estimate="~20 GB" ;;
             *glm*5*)      estimate="~18 GB" ;;
@@ -135,10 +139,10 @@ _show_size_estimate() {
 }
 
 ###############################################################################
-# _run_download <repo> <filename> <dest>
+# _run_download <repo> <filename> <dest> <slot_name> <format>
 ###############################################################################
 _run_download() {
-    local repo="$1" filename="$2" dest="$3"
+    local repo="$1" filename="$2" dest="$3" slot_name="$4" fmt="$5"
 
     if [[ -n "$filename" ]]; then
         # Single-file GGUF download
@@ -146,13 +150,60 @@ _run_download() {
             huggingface-cli download "$repo" "$filename" \
                 --local-dir "$dest" \
                 --local-dir-use-symlinks False
+        # Write a ready-to-run llama-server launch script for GGUF slots
+        if [[ "$fmt" == "gguf" ]]; then
+            _write_llama_server_script "${slot_name}" "${dest}/${filename}"
+        fi
     else
         # Full MLX repo download
         run_step_visible "Downloading ${repo}" \
             huggingface-cli download "$repo" \
                 --local-dir "$dest" \
                 --local-dir-use-symlinks False
+        # MLX models are served by Unsloth Studio / mlx_lm, not llama-server
     fi
+}
+
+###############################################################################
+# _write_llama_server_script <slot_name> <model_path>
+# Writes ~/AI/scripts/llama-server-<slot>.sh with Unsloth-recommended defaults.
+# Sampling params: Qwen3 thinking mode (temp 0.6, top-p 0.95, top-k 20).
+###############################################################################
+_write_llama_server_script() {
+    local slot_name="$1" model_path="$2"
+    local script_file="${AI_SCRIPTS}/llama-server-${slot_name}.sh"
+
+    ensure_dir "${AI_SCRIPTS}"
+
+    # Do not overwrite an existing customised script
+    if [[ -f "${script_file}" ]]; then
+        ok "llama-server script already exists: ${script_file}"
+        return 0
+    fi
+
+    cat > "${script_file}" <<EOF
+#!/usr/bin/env bash
+# llama-server launch script for slot: ${slot_name}
+# Generated by installer — edit to taste.
+# Sampling params from Unsloth docs (Qwen3 thinking mode).
+# Docs: https://unsloth.ai/docs/basics/claude-code#llama-cpp-tutorial
+
+exec llama-server \\
+    --model "${model_path}" \\
+    --host 127.0.0.1 \\
+    --port 8080 \\
+    --temp 0.6 \\
+    --top-p 0.95 \\
+    --top-k 20 \\
+    --cache-type-k q8_0 \\
+    --cache-type-v q8_0 \\
+    --fit \\
+    # --ctx-size 8192          # reduce if performance degrades
+    # --chat-template-kwargs '{"enable_thinking": false}'  # disable thinking for agentic mode
+EOF
+    chmod +x "${script_file}"
+    ok "Written ${script_file}"
+    info "Run with:  bash ${script_file}"
 }
 
 ###############################################################################

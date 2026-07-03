@@ -5,7 +5,8 @@
 # (official curl installer), and writes the LiteLLM config template.
 ###############################################################################
 
-readonly _LITELLM_CONFIG="${AI_CONFIGS}/litellm/config.yaml"
+# _LITELLM_CONFIG: alias for shared LITELLM_CONFIG from common.sh
+readonly _LITELLM_CONFIG="${LITELLM_CONFIG}"
 readonly _UNSLOTH_CMD="${HOME}/.local/bin/unsloth"
 
 ###############################################################################
@@ -18,6 +19,7 @@ install_runtimes() {
     _ensure_llama_cpp
     _ensure_unsloth_studio
     _ensure_litellm_config
+    _upgrade_litellm_config
 
     printf "\n"
     ok "AI runtimes setup complete"
@@ -91,6 +93,7 @@ _unsloth_installed() {
 # _ensure_litellm_config
 # Writes a starter config.yaml for the LiteLLM proxy if one doesn't exist.
 # Pre-wires Unsloth Studio (port 8888) and llama-server (port 8080).
+# Uses slot-derived model names so client configs match from the start.
 ###############################################################################
 _ensure_litellm_config() {
     ensure_dir "${AI_CONFIGS}/litellm"
@@ -100,23 +103,30 @@ _ensure_litellm_config() {
         return 0
     fi
 
-    cat > "${_LITELLM_CONFIG}" <<'EOF'
+    # ponytail: slot order is assumed (slot 1 = MLX, slot 2 = GGUF); update if _model_slots changes
+    local mlx_model gguf_model
+    mlx_model="$(  _model_slots | head -1  | cut -d'|' -f1)"
+    gguf_model="$( _model_slots | sed -n '2p' | cut -d'|' -f1)"
+    mlx_model="${mlx_model:-gemma-4-12b}"
+    gguf_model="${gguf_model:-qwen3.6-27b}"
+
+    cat > "${_LITELLM_CONFIG}" <<EOF
 # LiteLLM Proxy Configuration
 # Edit model names and ports to match your actual setup.
 # Docs: https://docs.litellm.ai/docs/proxy/configs
 
 model_list:
   # --- Unsloth Studio (primary runtime) ---
-  - model_name: unsloth-active
+  - model_name: ${mlx_model}
     litellm_params:
-      model: openai/unsloth-active
+      model: openai/${mlx_model}
       api_base: http://localhost:8888/v1
       api_key: "dummy"
 
   # --- llama-server (reference / fallback) ---
-  - model_name: llama-active
+  - model_name: ${gguf_model}
     litellm_params:
-      model: openai/llama-active
+      model: openai/${gguf_model}
       api_base: http://localhost:8080/v1
       api_key: "dummy"
 
@@ -136,7 +146,84 @@ litellm_settings:
 EOF
 
     ok "Created LiteLLM config at ${_LITELLM_CONFIG}"
-    info "Edit ${_LITELLM_CONFIG} to match your actual model names"
+    info "Edit ${_LITELLM_CONFIG} to adjust model names or add backends"
+}
+
+###############################################################################
+# _upgrade_litellm_config
+# Migrates an existing Phase 1 config.yaml to the Phase 3 config-driven routing
+# template (adds router_settings fallback chain, named model slots).
+# Idempotent — skips if router_settings already present.
+# Preserves the user's master_key if it was changed from the default.
+###############################################################################
+_upgrade_litellm_config() {
+    if [[ ! -f "${_LITELLM_CONFIG}" ]]; then
+        return 0  # _ensure_litellm_config hasn't run yet; nothing to upgrade
+    fi
+
+    if grep -q 'router_settings' "${_LITELLM_CONFIG}" 2>/dev/null; then
+        ok "LiteLLM config already has router_settings — skipping upgrade"
+        return 0
+    fi
+
+    # Resolve model names from slot definitions (slot 1 = MLX, slot 2 = GGUF)
+    local mlx_model gguf_model
+    mlx_model="$(  _model_slots | head -1 | cut -d'|' -f1)"
+    gguf_model="$( _model_slots | sed -n '2p' | cut -d'|' -f1)"
+    mlx_model="${mlx_model:-gemma-4-12b}"
+    gguf_model="${gguf_model:-qwen3.6-27b}"
+
+    # Preserve any custom master_key the user already set
+    local master_key
+    master_key="$(grep -E '^\s*master_key:' "${_LITELLM_CONFIG}" | \
+                  sed 's/.*master_key:[[:space:]]*//' | tr -d '"'"'" | head -1)"
+    master_key="${master_key:-sk-local-change-me}"
+
+    # Back up existing config
+    cp "${_LITELLM_CONFIG}" "${_LITELLM_CONFIG}.bak"
+    ok "Backed up existing LiteLLM config to ${_LITELLM_CONFIG}.bak"
+
+    cat > "${_LITELLM_CONFIG}" <<EOF
+# LiteLLM Proxy Configuration — Phase 3 config-driven routing
+# Edit model names and ports to match your actual setup.
+# Docs: https://docs.litellm.ai/docs/proxy/configs
+
+router_settings:
+  fallback_models: ["${gguf_model}"]   # used if MLX backend (port 8888) fails
+  num_retries: 2
+  timeout: 30
+
+model_list:
+  # --- MLX / Unsloth Studio (primary runtime, port 8888) ---
+  - model_name: ${mlx_model}
+    litellm_params:
+      model: openai/${mlx_model}
+      api_base: http://localhost:8888/v1
+      api_key: "dummy"
+
+  # --- llama-server (GGUF / fallback, port 8080) ---
+  - model_name: ${gguf_model}
+    litellm_params:
+      model: openai/${gguf_model}
+      api_base: http://localhost:8080/v1
+      api_key: "dummy"
+
+  # --- Cloud fallback (optional — requires ANTHROPIC_API_KEY env var) ---
+  # - model_name: claude-opus
+  #   litellm_params:
+  #     model: anthropic/claude-opus-4-5
+  #     api_key: os.environ/ANTHROPIC_API_KEY
+
+general_settings:
+  master_key: "${master_key}"
+
+litellm_settings:
+  drop_params: true
+  set_verbose: false
+EOF
+
+    ok "Upgraded LiteLLM config with routing (${mlx_model} → fallback ${gguf_model})"
+    info "Edit ${_LITELLM_CONFIG} to adjust model names or add backends"
 }
 
 ###############################################################################
@@ -152,4 +239,9 @@ verify_unsloth() {
 
 verify_litellm_config() {
     [[ -f "${_LITELLM_CONFIG}" ]] || return 1
+}
+
+verify_litellm_routing() {
+    [[ -f "${_LITELLM_CONFIG}" ]] || return 1
+    grep -q 'router_settings' "${_LITELLM_CONFIG}" 2>/dev/null || return 1
 }

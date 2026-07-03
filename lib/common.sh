@@ -28,6 +28,10 @@ AI_PROMPTS="${AI_HOME}/prompts"
 AI_MCP="${AI_HOME}/mcp"
 AI_SCRATCH="${AI_HOME}/scratch"
 
+# Shared config paths — used by runtime.sh and clients.sh
+readonly LITELLM_CONFIG="${AI_CONFIGS}/litellm/config.yaml"
+readonly DEFAULT_LITELLM_KEY="sk-local-change-me"
+
 ###############################################################################
 # Pinned versions
 ###############################################################################
